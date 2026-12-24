@@ -57,6 +57,8 @@ def main():
 
 An offline data science capstone for the E&ICT Academy, IIT Roorkee. All customer records, tickets and knowledge-base articles are synthetic; they are not real Airtel data or policy. The connected workflow ingests and cleans the data, queries and tests it, estimates churn risk and provides a grounded care console.
 
+This is an AI-assisted reference implementation for review. The course requires the student's own implementation and written explanations; review, understand and adapt the project before submitting it.
+
 ## How to run
 
 Use Python 3.12 or newer. Run the commands from this repository's root. The package versions in requirements.txt are the ones used to generate the committed results. After installing them, the pipeline needs no internet or API key.
