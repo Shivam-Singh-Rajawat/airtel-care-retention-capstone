@@ -28,10 +28,10 @@ python -m pytest -q tests/test_charts.py | Out-File -Encoding utf8 outputs/pytes
 python -m pytest -q tests/test_app.py | Out-File -Encoding utf8 outputs/pytest_app.txt
 python verify_outputs.py
 python write_readme.py
-python -m streamlit run app.py
+python -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
 ```
 
-The final command opens the local care console. It is not needed to generate the reports. Use Ctrl+C to stop it. Files under outputs/ are generated rather than edited manually. The SQLite database and virtual environment are deliberately ignored by Git.
+The final command opens the local care console at a loopback-only address, with usage statistics disabled. It is not needed to generate the reports. Use Ctrl+C to stop it. The assistant is restricted to the fictional policy knowledge base; a greeting such as "hey" correctly produces the specified fallback. Try the early closure fee question shown in the app. Files under outputs/ are generated rather than edited manually. The SQLite database and virtual environment are deliberately ignored by Git.
 
 ## Part A — Ingest and clean
 
@@ -47,7 +47,7 @@ The holdout experiment in outputs/imputation_experiment.csv gives MAE of INR 194
 
 ### B-1. Engine and set-operation trade-off
 
-Measured timings from outputs/engine_comparison.csv: SQLite q07: 0.0211s, pandas q07: 0.0180s, DuckDB q07: 0.0354s, SQLite q08: 0.0764s, pandas q08: 1.1487s, DuckDB q08: 0.0318s. I would benchmark DuckDB first for a nightly 100-million-row analytical job because column-oriented execution and window functions suit that workload. SQLite is simple for transactional care data and pandas convenient for moderate in-memory operations. These small-table timings do not establish large-table performance; DuckDB adds a dependency and an extra engine to maintain.
+Measured timings from outputs/engine_comparison.csv: SQLite q07: 0.0221s, pandas q07: 0.0182s, DuckDB q07: 0.0330s, SQLite q08: 0.0796s, pandas q08: 1.1588s, DuckDB q08: 0.0332s. I would benchmark DuckDB first for a nightly 100-million-row analytical job because column-oriented execution and window functions suit that workload. SQLite is simple for transactional care data and pandas convenient for moderate in-memory operations. These small-table timings do not establish large-table performance; DuckDB adds a dependency and an extra engine to maintain.
 
 With UNION ALL there are 1,501 rows compared with 1,261 for UNION, because 240 subscribers appear in both sets (outputs/sql_q05_set_operations.csv). UNION is right for unique customers; UNION ALL preserves both memberships when counting category participation.
 
@@ -115,11 +115,11 @@ The positive standardized monthly charge coefficient (0.90) motivates proactive 
 
 ### E-1. Extraction
 
-One attempt accepts 230 of 300 tickets. Two accepts 293 (63 additional successes), increasing mean attempts from 1.0000 to 1.2333 and total prompt characters from 173,669 to 218,922. Three attempts still accept 293 and raise mean attempts to 1.2567; therefore choose two attempts and route the 7 parse failures to manual review. Cleaning saves 7.41% of customer text characters (outputs/extraction_tradeoff.csv and prompt_cleaning.json).
+One attempt accepts 230 of 300 tickets. Two accepts 293 (63 additional successes), increasing mean attempts from 1.0000 to 1.2333 and total prompt characters from 179,669 to 226,322. Three attempts still accept 293 and raise mean attempts to 1.2567, using 231,031 prompt characters; therefore choose two attempts and route the 7 parse failures to manual review. Cleaning saves 7.41% of customer text characters (outputs/extraction_tradeoff.csv and prompt_cleaning.json).
 
 ### E-2. Retrieval
 
-The selected configuration is article, k=3, threshold 0.30, with 19 correct answers, 10 correct refusals and 0 wrong answers; it over-refuses 11 answerable questions. A higher threshold reduces wrong answers but rejects helpful matches. Window chunks with k=3 may present fragmented or misleading overlapping sentences from different articles. Full-article top-1 hit rate is 70.00% versus window 73.33%; the hashed embedding finds shared words, not semantic meaning, and synonyms can be missed. Zero wrong answers was prioritized over answering every question (outputs/retrieval_eval.csv and rag_choice.json).
+The selected configuration is article, k=3, threshold 0.30, with 19 correct answers, 10 correct refusals and 0 wrong answers; it over-refuses 11 answerable questions. At article k=3 and threshold 0.15, there are 21 correct answers and 3 wrong answers; moving to the selected threshold sacrifices 2 correct answers to eliminate those wrong answers. Window k=3 at 0.15 has 17 correct and 9 wrong answers. Window chunks may present fragmented or misleading overlapping sentences from different articles. Full-article top-1 hit rate is 70.00% versus window 73.33%; the hashed embedding finds shared words, not semantic meaning, and synonyms can be missed. Zero wrong answers was prioritized over answering every question (outputs/retrieval_eval.csv and rag_choice.json).
 
 ### E-3. Guards
 
@@ -141,7 +141,7 @@ Urgency-only gives 12.00% churn among 25 distinct subscribers; risk-aware gives 
 | Alternatives compared | Measured numbers and file | Choice | What it costs |
 |---|---|---|---|
 | A-2 Global mean / median / plan median | INR 194.38 / 187.15 / 50.25, imputation_experiment.csv | Plan median | Smaller group samples |
-| B-1 SQLite / pandas / DuckDB and UNION / ALL | SQLite q07: 0.0211s, pandas q07: 0.0180s, DuckDB q07: 0.0354s, SQLite q08: 0.0764s, pandas q08: 1.1487s, DuckDB q08: 0.0318s; 1261 / 1501, engine_comparison.csv, sql_q05_set_operations.csv | DuckDB for analytics; UNION for unique callers | Extra engine; loses duplicates |
+| B-1 SQLite / pandas / DuckDB and UNION / ALL | SQLite q07: 0.0221s, pandas q07: 0.0182s, DuckDB q07: 0.0330s, SQLite q08: 0.0796s, pandas q08: 1.1588s, DuckDB q08: 0.0332s; 1261 / 1501, engine_comparison.csv, sql_q05_set_operations.csv | DuckDB for analytics; UNION for unique callers | Extra engine; loses duplicates |
 | C-2 Sample 40 / 160 | Power 26.00% / 89.15%, error_rates.csv | 160 | 120 more tickets per study |
 | C-4 IQR 1 / 1.5 / 3 | 254 / 160 / 34 reviews, outliers.csv | 1.5 | Some slow tickets missed; review time |
 | D-2 LR / DT entropy / RF100 | CV AUC 0.878 / 0.671 / 0.851, model_comparison.csv | LR | Linear log-odds |

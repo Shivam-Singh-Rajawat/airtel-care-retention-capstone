@@ -126,6 +126,83 @@ def run():
     check("guards",len(c("guard_results.csv"))==14 and c("guard_results.csv")["pass"].all())
     check("rate limiter",c("rate_limit_results.csv").allowed.tolist()==[True]*10+[False]*3+[True]*3)
     q=j("queue_evaluation.json");check("priority queue",len(c("priority_queue.csv"))==25 and q["risk_aware_churn_rate"]>=.45 and q["risk_aware_lift"]>=3 and q["urgency_only_churn_rate"]<=.25)
+    # Cross-check the remaining detail-level acceptance criteria from the brief.
+    clean_sub=pd.read_csv("data/clean/subscribers.csv",dtype=str,keep_default_na=False)
+    from part_a_clean import COLS
+    allowed_blank={"cancellation_reason","signup_date"}
+    check("subscriber columns and blanks",list(clean_sub.columns)==COLS and not clean_sub.drop(columns=list(allowed_blank)).eq("").any().any())
+    check("subscriber contract and city values",set(clean_sub.contract)=={"month-to-month","one-year","two-year"} and clean_sub.city.nunique()==8)
+    rejected=c("rejected_rows.csv")
+    check("rejected reason counts",rejected.groupby(["entity","reason"]).size().to_dict()=={("subscriber","missing_plan_id"):5,("subscriber","unknown_plan_id"):7,("ticket","orphan_subscriber"):14,("monthly_usage","orphan_subscriber"):72})
+    constraints=c("constraint_tests.csv").set_index("test")
+    for key,msg in [("fk_unknown_plan","FOREIGN KEY constraint failed"),("pk_duplicate","UNIQUE constraint failed: subscribers.subscriber_id"),("unique_phone","UNIQUE constraint failed: subscribers.phone"),("not_null_name","NOT NULL constraint failed: subscribers.name"),("fk_unknown_subscriber","FOREIGN KEY constraint failed")]:
+        check("constraint message "+key,msg in constraints.loc[key,"message"])
+    q01=c("sql_q01_filter.csv")
+    check("q01 full endpoint rows",q01.iloc[0].tolist()==["S0995","Arjun Reddy","Pune",849] and q01.iloc[-1].tolist()==["S2398","Arjun Das","Delhi",749])
+    q02=c("sql_q02_plan_summary.csv").set_index("plan_id")
+    q03=c("sql_q03_plan_leftjoin.csv").set_index("plan_id")
+    check("q02 and q03 count reconciliation",q02.subscribers.to_dict()==q03.drop("P08").subscribers.to_dict() and q03.loc["P08","plan_name"]=="Legacy Fibre 399")
+    check("q04 agent name",c("sql_q04_idle_agents.csv").iloc[0].tolist()==["A30","Anita Gupta"])
+    q06=c("sql_q06_slow_billing_subscribers.csv")
+    check("q06 billing durations",np.allclose(q06.avg_hours,[78.4,74.9,71.7,68.7,63.0],atol=.01,rtol=0))
+    q08=c("sql_q08_usage_trend.csv").set_index("subscriber_id")
+    check("q08 first two usage values",np.allclose(q08.loc[["S0001","S0002"]].values,[[28.1,21.8,28.9,24.6],[30,29,3.45,28.87]],atol=.01,rtol=0))
+    q09=c("subscriber_features.csv")
+    first=q09.iloc[0]
+    check("q09 first feature record",first.subscriber_id=="S0001" and first.line=="mobile" and first.contract=="month-to-month" and first.tenure_months==30 and first.monthly_charges_inr==299 and first.support_calls_30d==0 and first.autopay==0 and first.tickets_90d==3 and close(first.avg_resolution_hours,22.6) and pd.isna(first.high_priority_tickets) and first.churned==0)
+    check("q09 rounded feature columns",all(np.allclose(q09[col].dropna()*100,np.rint(q09[col].dropna()*100),atol=1e-8,rtol=0) for col in ["avg_resolution_hours","usage_change_pct","usage_3m_avg_gb"]))
+    sampling=c("sampling.csv").set_index("method")
+    check("sampling convenience bias",sampling.loc["convenience","mean_error"]>=2 and sampling.loc["convenience","n"]==400)
+    h=c("hypothesis_tests.csv")
+    check("hypothesis df values",h.df.tolist()==[3491,3490,29,3,6])
+    check("hypothesis p-value bands",h.p_value.iloc[0]<1e-3 and .10<=h.p_value.iloc[1]<=.30 and h.p_value.iloc[2]<1e-3 and h.p_value.iloc[3]<1e-6 and h.p_value.iloc[4]<1e-5)
+    check("CLT skew reduction",abs(j("clt.json")["skew_of_means"])<abs(j("clt.json")["skew_of_population"]))
+    base=j("split_and_baseline.json")
+    check("lazy accuracy",close(base["lazy_accuracy"],.8619,.0001))
+    leak_comparison=c("leakage_model_comparison.csv").set_index("variant")
+    leak_row=leak_comparison.loc["with_leaks"]
+    check("leak coefficient dominance",leak_row.largest_abs_coefficient>=10*leak_row.median_abs_other_coefficients)
+    models=c("model_comparison.csv")
+    check("model training accuracy bands",np.allclose(models.train_accuracy_mean,[.902,.921,.906,.899,.892,.890,.900,1,1,.900,.986,.995,.999,1,.944,.998],atol=.02,rtol=0))
+    check("CV range arithmetic",np.allclose(models.cv_auc_low,models.cv_auc_mean-2*models.cv_auc_std) and np.allclose(models.cv_auc_high,models.cv_auc_mean+2*models.cv_auc_std))
+    tt=c("threshold_table.csv")
+    t30=tt.loc[tt.threshold.eq(.30)].iloc[0]
+    check("economic threshold 0.30 counts",abs(t30.tp-37)<=1 and abs(t30.fp-33)<=1 and abs(t30.fn-29)<=1)
+    doubled=tt.tp*.35*4800-(tt.tp+tt.fp)*1000
+    check("doubled contact cost threshold",tt.loc[doubled.idxmax(),"threshold"]==.70)
+    selected=j("chosen_threshold.json")
+    check("F1 threshold optimum",selected["f1_optimal_threshold"] in (.25,.30) and close(selected["net_value_at_f1_optimal_inr"],26700,1500))
+    co=c("lr_coefficients.csv").set_index("feature").coefficient
+    check("LR coefficient signs",len(co)==12 and all(co[x]<0 for x in ["tenure_months","autopay","usage_change_pct","contract_one-year","contract_two-year"]) and all(co[x]>0 for x in ["monthly_charges_inr","support_calls_30d","tickets_90d"]))
+    score=j("churn_scores_summary.json")
+    check("risk bands and low churn",score["churn_rate_per_band"]["Low"]<=.08 and all(abs(score["rows_per_band"][key]-n)<=15 for key,n in {"High":352,"Medium":260,"Low":1776}.items()))
+    ex=c("extraction_tradeoff.csv")
+    check("prompt character cost increases",ex.prompt_chars.is_monotonic_increasing and ex.prompt_chars.nunique()==3)
+    check("prompt cleaning percentage",close(j("prompt_cleaning.json")["reduction_pct"],7.41))
+    from contract import check as contract_check, parse as strict_parse
+    sample={"reasoning":"The customer needs support.","customer_name":None,"product":None,"issue_type":"technical","urgency":"normal","refund_requested":False,"amount_inr":None}
+    check("extraction contract valid object",not contract_check(strict_parse(json.dumps(sample))))
+    check("extraction contract rejects boolean amount",bool(contract_check(dict(sample,amount_inr=True))))
+    check("extraction contract rejects invalid urgency",bool(contract_check(dict(sample,urgency="high"))))
+    check("extraction contract requires reasoning sentence",bool(contract_check(dict(sample,reasoning="First. Second."))))
+    try:
+        strict_parse("```json\n"+json.dumps(sample)+"\n```")
+    except ValueError:
+        rejected_fence=True
+    else:
+        rejected_fence=False
+    check("strict parser rejects code fence",rejected_fence)
+    check("window retrieval hit rate",close(j("rag_choice.json")["hit_at_1_window"],22/30,.0001))
+    pq=c("priority_queue.csv")
+    check("priority queue first ticket",pq.urgency.eq("urgent").all() and pq.iloc[0].ticket_id=="T0003" and pq.iloc[0].subscriber_id=="S0995" and pq.iloc[0].risk_band=="High" and close(pq.iloc[0].churn_probability,.74,.02))
+    check("queue counts",q["urgency_only_distinct_subscribers"]==25 and q["risk_aware_distinct_subscribers"]==23 and q["urgency_only_low_band_tickets"]==17)
+    required_outputs="""audit_report.csv chosen_threshold.json churn_scores.csv churn_scores_summary.json clean_log.json clt.json confidence_intervals.csv constraint_tests.csv db_counts.csv descriptives.csv engine_comparison.csv error_rates.csv extraction_quality.json extraction_results.csv extraction_tradeoff.csv guard_results.csv hypothesis_tests.csv imbalance_comparison.csv imputation_experiment.csv ingest_report.json leakage_model_comparison.csv leakage_scan.csv lr_coefficients.csv model_comparison.csv outliers.csv priority_queue.csv prompt_ablation.csv prompt_cleaning.json pytest_app.txt pytest_charts.txt q01_unpaged_rows.txt queue_evaluation.json rag_choice.json rate_limit_results.csv rejected_rows.csv retrieval_eval.csv sampling.csv split_and_baseline.json sql_pandas_reconciliation.csv sql_q01_filter.csv sql_q02_plan_summary.csv sql_q03_plan_leftjoin.csv sql_q04_idle_agents.csv sql_q05_set_operations.csv sql_q06_slow_billing_subscribers.csv sql_q07_top_per_city.csv sql_q08_usage_trend.csv sql_q09_features.csv subscriber_features.csv threshold_table.csv validation_report.csv""".split()
+    check("complete required output manifest",set(required_outputs)=={p.name for p in O.iterdir() if p.is_file()})
+    import re
+    readme=Path("README.md").read_text(encoding="utf-8")
+    check("README 17 written answers",len(re.findall(r"^### [ABCDE]-[1-5]\.",readme,re.M))==17)
+    check("README 10 trade-off rows",len(re.findall(r"^\| [ABCDE]-[1-5] ",readme,re.M))==10)
+    check("README decision memo length",len(readme.split("## Decision memo",1)[1].split())<=250)
     for filename in ["pytest_charts.txt","pytest_app.txt"]:
         # Windows PowerShell may use UTF-16 for Tee-Object output.
         raw=(O/filename).read_bytes()

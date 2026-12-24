@@ -102,20 +102,10 @@ def experiment(df):
     pd.DataFrame(rows, columns=["strategy", "mae_inr"]).to_csv(OUT/"imputation_experiment.csv", index=False)
 
 
-def run():
-    OUT.mkdir(exist_ok=True)
-    CLEAN.mkdir(exist_ok=True)
-    raw = pd.read_csv("data/raw_subscribers.csv", dtype=str, keep_default_na=False)
-    plans = pd.read_csv("data/plans.csv").plan_id
-    audit(raw, plans)
-    hashes = []
-    for _ in range(2):
-        df, rejects, log = clean_subscribers(raw, plans)
-        df.to_csv(CLEAN/"subscribers.csv", index=False)
-        hashes.append(hashlib.sha256((CLEAN/"subscribers.csv").read_bytes()).hexdigest())
-    clean_text = pd.read_csv(CLEAN/"subscribers.csv", dtype=str, keep_default_na=False)
-    pd.DataFrame(validation(raw,"raw")+validation(clean_text,"clean"),
-                 columns=["stage","field","rule","violations"]).to_csv(OUT/"validation_report.csv", index=False)
+def clean_once(raw, plans):
+    """Run the full cleaning pipeline, including tickets and monthly usage."""
+    df, rejects, log = clean_subscribers(raw, plans)
+    df.to_csv(CLEAN/"subscribers.csv", index=False)
     tickets = pd.DataFrame(ingest())
     # Keep the original ISO timestamp representation while validating it.
     tickets["created_at"] = pd.to_datetime(tickets.created_at, errors="raise").dt.strftime("%Y-%m-%dT%H:%M:%S")
@@ -130,7 +120,28 @@ def run():
     usage.to_csv(CLEAN/"monthly_usage.csv", index=False)
     pd.DataFrame(rejects, columns=["entity","record_id","reason"]).to_csv(OUT/"rejected_rows.csv",index=False)
     log.update(tickets_out=len(tickets), usage_rows_out=len(usage), rejected_tickets=len(bad_t),
-               rejected_usage_rows=len(bad_u), sha256_run1=hashes[0], sha256_run2=hashes[1])
+               rejected_usage_rows=len(bad_u))
+    return df, log
+
+
+def run():
+    OUT.mkdir(exist_ok=True)
+    CLEAN.mkdir(exist_ok=True)
+    raw = pd.read_csv("data/raw_subscribers.csv", dtype=str, keep_default_na=False)
+    plans = pd.read_csv("data/plans.csv").plan_id
+    audit(raw, plans)
+    hashes = []
+    for _ in range(2):
+        df, log = clean_once(raw, plans)
+        # Hash each of the three independently regenerated clean tables.
+        hashes.append([hashlib.sha256((CLEAN/f"{name}.csv").read_bytes()).hexdigest()
+                       for name in ("subscribers", "tickets", "monthly_usage")])
+    if hashes[0] != hashes[1]:
+        raise RuntimeError("Full clean pipeline produced different files on repeated runs")
+    log.update(sha256_run1=hashes[0][0], sha256_run2=hashes[1][0])
+    clean_text = pd.read_csv(CLEAN/"subscribers.csv", dtype=str, keep_default_na=False)
+    pd.DataFrame(validation(raw,"raw")+validation(clean_text,"clean"),
+                 columns=["stage","field","rule","violations"]).to_csv(OUT/"validation_report.csv", index=False)
     (OUT/"clean_log.json").write_text(json.dumps(log,indent=2)+"\n")
     experiment(df)
 

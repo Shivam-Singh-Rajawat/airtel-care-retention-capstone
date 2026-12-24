@@ -1,8 +1,9 @@
 """Single source of truth for extraction prompts and result validation."""
 import json
+import re
 
 CONTRACT={
-    "reasoning":{"type":"string","description":"One sentence"},
+    "reasoning":{"type":"string","description":"One sentence","max_sentences":1},
     "customer_name":{"type":"string","nullable":True},
     "product":{"type":"string","nullable":True},
     "issue_type":{"type":"string","allowed":["billing","technical","cancellation","other"]},
@@ -22,6 +23,8 @@ def build_prompt(text,feedback=""):
 
 
 def parse(raw):
+    if not isinstance(raw, str):
+        raise ValueError("Expected JSON text")
     result=json.loads(raw,parse_constant=lambda x:(_ for _ in ()).throw(ValueError("Invalid JSON constant")))
     if not isinstance(result,dict):
         raise ValueError("Expected a JSON object")
@@ -44,4 +47,8 @@ def check(result):
             problems.append(f"{key} wrong type")
         elif "allowed" in rule and value not in rule["allowed"]:
             problems.append(f"{key} not in allowed values")
+        elif "max_sentences" in rule:
+            sentences=[part for part in re.split(r"(?<=[.!?])\s+",value.strip()) if part]
+            if not 1<=len(sentences)<=rule["max_sentences"]:
+                problems.append(f"{key} must contain one sentence")
     return problems

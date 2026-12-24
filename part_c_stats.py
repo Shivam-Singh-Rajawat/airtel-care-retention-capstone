@@ -35,7 +35,7 @@ def run():
     se=pop/np.sqrt(50); empirical=means.std(ddof=1)
     (OUT/"clt.json").write_text(json.dumps(dict(empirical_sd_of_means=empirical,theoretical_se=se,
         ratio=empirical/se,skew_of_means=float(pd.Series(means).skew()),skew_of_population=float(pd.Series(v).skew())),indent=2)+"\n")
-    weekday=pd.to_datetime(tickets.created_at).dt.dayofweek<5
+    weekday=pd.to_datetime(tickets.created_at).dt.day_of_week<5
     a=tickets.loc[weekday,"resolution_hours"].to_numpy(); b=tickets.loc[~weekday,"resolution_hours"].to_numpy()
     agents=pd.read_csv("data/agents.csv")
     diff=(agents.hours_before-agents.hours_after).to_numpy()

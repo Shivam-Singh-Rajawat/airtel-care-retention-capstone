@@ -8,6 +8,8 @@ from mock_llm import FALLBACK,REFUSAL
 
 st.title("Airtel Care and Retention Desk")
 st.caption("Offline demo using fictional telecom policies")
+st.info("Ask about the fictional telecom policies. General chat, greetings and unsupported questions intentionally get the fallback response.")
+st.markdown("**Try:** What is the early closure fee on a two year contract?")
 choice=json.loads(Path("outputs/rag_choice.json").read_text())
 
 

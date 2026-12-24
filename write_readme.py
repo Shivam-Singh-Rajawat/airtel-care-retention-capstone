@@ -46,6 +46,8 @@ def main():
     clean=js("prompt_cleaning.json")
     rag=js("rag_choice.json"); grid=csv("retrieval_eval.csv")
     pick=grid[(grid.strategy==rag["strategy"])&(grid.k==rag["k"])&(grid.threshold==rag["threshold"])].iloc[0]
+    loose_article=grid[(grid.strategy=="article")&(grid.k==3)&(grid.threshold==.15)].iloc[0]
+    loose_window=grid[(grid.strategy=="window")&(grid.k==3)&(grid.threshold==.15)].iloc[0]
     pa=csv("prompt_ablation.csv","variant")
     queue=js("queue_evaluation.json")
     oof=js("churn_scores_summary.json")
@@ -83,10 +85,10 @@ python -m pytest -q tests/test_charts.py | Out-File -Encoding utf8 outputs/pytes
 python -m pytest -q tests/test_app.py | Out-File -Encoding utf8 outputs/pytest_app.txt
 python verify_outputs.py
 python write_readme.py
-python -m streamlit run app.py
+python -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
 ```
 
-The final command opens the local care console. It is not needed to generate the reports. Use Ctrl+C to stop it. Files under outputs/ are generated rather than edited manually. The SQLite database and virtual environment are deliberately ignored by Git.
+The final command opens the local care console at a loopback-only address, with usage statistics disabled. It is not needed to generate the reports. Use Ctrl+C to stop it. The assistant is restricted to the fictional policy knowledge base; a greeting such as "hey" correctly produces the specified fallback. Try the early closure fee question shown in the app. Files under outputs/ are generated rather than edited manually. The SQLite database and virtual environment are deliberately ignored by Git.
 
 ## Part A — Ingest and clean
 
@@ -170,11 +172,11 @@ The positive standardized monthly charge coefficient ({coefficients["monthly_cha
 
 ### E-1. Extraction
 
-One attempt accepts {int(ex1.accepted)} of 300 tickets. Two accepts {int(ex2.accepted)} ({int(ex2.accepted-ex1.accepted)} additional successes), increasing mean attempts from {ex1.mean_attempts:.4f} to {ex2.mean_attempts:.4f} and total prompt characters from {int(ex1.prompt_chars):,} to {int(ex2.prompt_chars):,}. Three attempts still accept {int(ex3.accepted)} and raise mean attempts to {ex3.mean_attempts:.4f}; therefore choose two attempts and route the {int(ex2.rejected)} parse failures to manual review. Cleaning saves {clean["reduction_pct"]:.2f}% of customer text characters (outputs/extraction_tradeoff.csv and prompt_cleaning.json).
+One attempt accepts {int(ex1.accepted)} of 300 tickets. Two accepts {int(ex2.accepted)} ({int(ex2.accepted-ex1.accepted)} additional successes), increasing mean attempts from {ex1.mean_attempts:.4f} to {ex2.mean_attempts:.4f} and total prompt characters from {int(ex1.prompt_chars):,} to {int(ex2.prompt_chars):,}. Three attempts still accept {int(ex3.accepted)} and raise mean attempts to {ex3.mean_attempts:.4f}, using {int(ex3.prompt_chars):,} prompt characters; therefore choose two attempts and route the {int(ex2.rejected)} parse failures to manual review. Cleaning saves {clean["reduction_pct"]:.2f}% of customer text characters (outputs/extraction_tradeoff.csv and prompt_cleaning.json).
 
 ### E-2. Retrieval
 
-The selected configuration is {rag["strategy"]}, k={rag["k"]}, threshold {rag["threshold"]:.2f}, with {int(pick.correct_answers)} correct answers, {int(pick.correct_refusals)} correct refusals and {int(pick.wrong_answers)} wrong answers; it over-refuses {int(pick.over_refusals)} answerable questions. A higher threshold reduces wrong answers but rejects helpful matches. Window chunks with k=3 may present fragmented or misleading overlapping sentences from different articles. Full-article top-1 hit rate is {rag["hit_at_1_article"]:.2%} versus window {rag["hit_at_1_window"]:.2%}; the hashed embedding finds shared words, not semantic meaning, and synonyms can be missed. Zero wrong answers was prioritized over answering every question (outputs/retrieval_eval.csv and rag_choice.json).
+The selected configuration is {rag["strategy"]}, k={rag["k"]}, threshold {rag["threshold"]:.2f}, with {int(pick.correct_answers)} correct answers, {int(pick.correct_refusals)} correct refusals and {int(pick.wrong_answers)} wrong answers; it over-refuses {int(pick.over_refusals)} answerable questions. At article k=3 and threshold 0.15, there are {int(loose_article.correct_answers)} correct answers and {int(loose_article.wrong_answers)} wrong answers; moving to the selected threshold sacrifices {int(loose_article.correct_answers-pick.correct_answers)} correct answers to eliminate those wrong answers. Window k=3 at 0.15 has {int(loose_window.correct_answers)} correct and {int(loose_window.wrong_answers)} wrong answers. Window chunks may present fragmented or misleading overlapping sentences from different articles. Full-article top-1 hit rate is {rag["hit_at_1_article"]:.2%} versus window {rag["hit_at_1_window"]:.2%}; the hashed embedding finds shared words, not semantic meaning, and synonyms can be missed. Zero wrong answers was prioritized over answering every question (outputs/retrieval_eval.csv and rag_choice.json).
 
 ### E-3. Guards
 
